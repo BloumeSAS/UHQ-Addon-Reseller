@@ -1,88 +1,83 @@
-# 🛒 UHQ.Monster Reseller Addon
+<div align="center">
 
-> **Free Addon by [Bloume SAS](https://bloume.fr)**
-> Achetez et gérez vos proxies [UHQ.Monster](https://uhq.monster) **directement depuis [UHQ Panel OS](https://github.com/BloumeSAS/UHQ-Panel-OS)** : solde, création, ajout/retrait de Go, et import automatique dans vos catégories — sans copier-coller d'identifiants.
+# 🟣 UHQ UHQ.Monster Reseller Add-on
 
----
+**Buy and manage UHQ.Monster proxies directly from your panel.**
 
-## Fonctionnalités
+Official free add-on for [UHQ Panel OS](https://github.com/BloumeSAS/UHQ-Panel-OS) — by [Bloume SAS](https://bloume.fr)
 
-| Section | Ce que vous y trouvez |
-|---|---|
-| **Aperçu** | Solde du portefeuille, remise revendeur, nombre de proxies, bande passante achetée / utilisée, alertes (solde faible, proxies non importés) |
-| **Acheter un proxy** | Produit, quantité (limites du produit vérifiées), pays, type de session, durée, **catégorie du panel** où l'importer. Coût estimé affiché, **confirmation obligatoire** avant tout débit |
-| **Mes proxies** | Liste avec usage, détail en direct (identifiants, threads, restant), **+ Go**, **− Go (remboursement)**, import / changement de catégorie, suppression |
-| **Historique** | Journal des opérations faites depuis le panel (achat, Go, import, suppression) — jamais de secret |
-| **Paramètres** | Saisie de la **clé API revendeur** (vérifiée avant enregistrement, jamais ré-affichée) |
-| **Widget « Pool »** | Achat rapide sur la page **Pool de proxies** du panel, importé dans la catégorie choisie |
+[![Release](https://img.shields.io/github/v/release/BloumeSAS/UHQ-Addon-Reseller?color=f97316)](https://github.com/BloumeSAS/UHQ-Addon-Reseller/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-online-0ea5e9)](https://uhq-panel-os-docs.bloume.fr/addons/official/reseller)
+[![Video](https://img.shields.io/badge/video-YouTube-red?logo=youtube)](https://youtu.be/MPDvjlLr3l4)
 
-### Comment ça marche
-1. Dans **Paramètres**, collez votre clé API revendeur UHQ.Monster (dashboard UHQ.Monster → *Revendeur → API*).
-2. **Acheter un proxy** : l'addon appelle l'API UHQ.Monster, puis **importe le proxy** (`http://user:pass@hôte:port`) dans la catégorie du panel choisie (fournisseur « Manual »).
-3. Pour une passerelle résidentielle, choisissez une catégorie **« Toujours en ligne »** afin que le checker ne la marque pas morte.
+🇬🇧 English · [🇫🇷 Français](README.fr.md)
+
+</div>
 
 ---
 
-## Prérequis
+## Features
 
-| Outil | Version minimale |
-|---|---|
-| Node.js | 20+ |
-| UHQ Panel OS | **2.4.91+** |
-| Compte revendeur | approuvé sur uhq.monster, avec clé API |
+- Reseller balance, purchases and proxy list
+- Automatic import into a category of your pool
+- Add GB, reset passwords, remove proxies
+- Administrators only; the API key never leaves the server
 
----
+▶️ **Video — install, test and tour:** https://youtu.be/MPDvjlLr3l4
+
+## Requirements
+
+- UHQ Panel OS (latest version recommended)
+- No other add-on required
 
 ## Installation
 
-Embarqué dans l'image du panel : **Extensions → UHQ.Monster Reseller → Activer**.
+### Bundled (recommended)
 
-En déploiement séparé :
+The add-on is already included in the UHQ Panel OS image. In the panel, open **Extensions**, find **UHQ.Monster Reseller** and click **Enable**. Nothing else to configure: the panel starts it as an internal process and serves it under `/addon-proxy/reseller/`.
+
+### Standalone (Docker)
 
 ```bash
-git clone https://github.com/BloumeSAS/UHQ-Addon-Reseller
-cd UHQ-Addon-Reseller
-npm run install:all
-cp .env.example .env     # ajuster PANEL_URL et PANEL_API_KEY
-npm run build && npm start
+docker run -d --name uhq-addon-reseller -p 3104:3104 \
+  -e PANEL_URL=https://panel.example.com \
+  -e PANEL_API_KEY=your-panel-api-key \
+  -v uhq-addon-reseller:/app/data \
+  ghcr.io/bloumesas/uhq-addon-reseller:latest
 ```
 
-Connecter dans le panel : `http://localhost:3001`
+Then add its URL in **Extensions → Add an add-on**.
 
----
+## Configuration
 
-## Variables d'environnement
+| Variable | Description |
+|---|---|
+| `PORT` | Listening port (default `3104`) |
+| `PANEL_URL` | Panel URL (token verification, panel API) |
+| `PANEL_API_KEY` | Panel API key (Settings → API key): backups, e-mails, add-on to add-on calls |
+| `DB_PATH` | Data file (JSON) |
+| `NODE_ENV` | `production` or `development` |
 
-| Variable | Défaut | Description |
-|---|---|---|
-| `PORT` | `3001` | Port d'écoute |
-| `PANEL_URL` | `http://localhost:8000` | URL du panel |
-| `PANEL_API_KEY` | — | Clé API du panel (protège l'export/import de sauvegarde) |
-| `DB_PATH` | `./data/reseller-data.json` | Fichier de données (clé API revendeur, correspondances, historique) |
+## Security
 
----
+Every request is verified by the panel (`/api/panel/security/me`): roles are never read from the token alone. Add-on to add-on calls and backups require the panel API key (`X-Panel-Key`, constant-time comparison). Report vulnerabilities privately — see the [UHQ Panel OS security policy](https://github.com/BloumeSAS/UHQ-Panel-OS/blob/main/SECURITY.md).
 
-## Sécurité
+## Development
 
-Cet addon **dépense de l'argent** (votre solde UHQ.Monster) : il est durci en conséquence.
+```bash
+npm run install:all
+cd api && npm run start:dev   # API :3104
+cd web && npm run dev         # Vite dev server
+npm run build                 # web + api
+```
 
-- **Administrateurs uniquement.** Chaque appel est vérifié **par le panel** (signature et expiration du JWT contrôlées via `/api/panel/security/me`) et le rôle doit être `ADMIN` ; un jeton falsifié, un compte SUPPORT ou USER est refusé.
-- **La clé API UHQ.Monster reste côté serveur** : enregistrée dans le fichier de données (mode `0600`, écriture atomique), **jamais renvoyée au navigateur** (seuls 4 caractères de début et de fin le sont), **jamais incluse dans la sauvegarde du panel**, jamais journalisée.
-- **Aucun achat sans confirmation** du coût côté interface ; côté serveur : quantités contrôlées avec les limites du produit, solde vérifié avant achat, **une seule opération d'argent à la fois** (double clic, deux onglets).
-- **Pas d'idempotence chez UHQ.Monster** : chaque achat porte un **libellé unique** ; si UHQ.Monster répond par une erreur ambiguë (coupure, 5xx), l'addon **retrouve le proxy par son libellé** avant de conclure — jamais de réessai à l'aveugle, donc jamais de double débit.
-- La suppression d'un proxy est définitive et **sans remboursement** : elle demande de retaper son libellé. Reprenez d'abord la bande passante pour récupérer votre crédit.
-- Les mots de passe des proxies ne sont **pas stockés** par l'addon (ils sont relus chez UHQ.Monster) ; l'historique ne contient aucun secret.
-- Aucun CORS, jeton lu uniquement dans l'en-tête `Authorization`, conteneur non-root.
+When bundled in the panel image, the web app is built with `--base="/addon-proxy/reseller/"`.
 
----
+## Documentation
 
-## Limites
+https://uhq-panel-os-docs.bloume.fr/addons/official/reseller
 
-- Réinitialisation du mot de passe, liste d'IP autorisées et changement de pays d'un proxy existant (`PATCH /proxies/{id}` de l'API) ne sont pas exposés pour le moment.
-- Le retrait du panel à la suppression nécessite que le proxy ait été importé dans une **catégorie** (sans catégorie, retirez-le manuellement dans « Pool »).
-- Les proxies achetés hors de l'addon apparaissent dans « Mes proxies » (liste de l'API) et peuvent être importés.
+## License
 
----
-
-Licence MIT — © Bloume SAS
-
+[MIT](LICENSE) © [Bloume SAS](https://bloume.fr)
