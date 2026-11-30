@@ -19,7 +19,7 @@ function resolveWebDist(): string {
     // Sert le build React (SPA fallback vers index.html)
     ServeStaticModule.forRoot({
       rootPath: resolveWebDist(),
-      exclude: ['/api/(.*)'],
+      exclude: ['/api/{*path}'],
       serveStaticOptions: { index: false },
     }),
     ResellerModule,
