@@ -1,3 +1,4 @@
+import { own, safeKey } from '../common/own';
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -90,17 +91,17 @@ export class StoreService {
 
   // ── Proxies ────────────────────────────────────────────────────────────────
   meta(id: string): ProxyMeta | undefined {
-    return this.data.proxies[id];
+    return own(this.data.proxies, id);
   }
   allMeta(): Record<string, ProxyMeta> {
     return this.data.proxies;
   }
   setMeta(id: string, m: ProxyMeta) {
-    this.data.proxies[id] = m;
+    this.data.proxies[safeKey(id)] = m;
     this.save();
   }
   deleteMeta(id: string) {
-    delete this.data.proxies[id];
+    delete this.data.proxies[safeKey(id)];
     this.save();
   }
 
