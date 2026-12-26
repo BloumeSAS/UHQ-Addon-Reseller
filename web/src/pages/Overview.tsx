@@ -6,12 +6,12 @@ import { ProxyRow } from './Proxies';
 import { Card, ErrorBox, Loading, Notice, Stat } from '../components/ui';
 
 interface Account {
+  company: string | null;
   email: string;
-  name?: string;
   balance: number;
   currency: string;
-  resellerDiscountPercent?: number;
-  createdAt?: string;
+  discountPercent: number;
+  removalRefundPercent: number;
 }
 
 /** Aperçu : solde du portefeuille, remise revendeur et synthèse des proxies achetés. */
@@ -33,8 +33,8 @@ export default function Overview({ goto }: { goto: (tab: 'buy' | 'proxies') => v
   return (
     <div className="space-y-4">
       <div className="stat-grid">
-        <Stat label={t('ov.balance')} value={fmtMoney(a.balance, lang)} sub={a.email} tone={a.balance < 5 ? 'warn' : undefined} />
-        <Stat label={t('ov.discount')} value={`${fmtNum(a.resellerDiscountPercent ?? 0, lang)} %`} sub={t('ov.discountSub')} />
+        <Stat label={t('ov.balance')} value={fmtMoney(a.balance, lang)} sub={a.company ?? a.email} tone={a.balance < 5 ? 'warn' : undefined} />
+        <Stat label={t('ov.discount')} value={`${fmtNum(a.discountPercent, lang)} %`} sub={t('ov.discountSub')} />
         <Stat label={t('ov.proxies')} value={fmtNum(rows.length, lang, 0)} sub={t('ov.activeSub', { n: active })} />
         <Stat label={t('ov.bought')} value={`${fmtNum(total, lang)} ${t('unit.gb')}`} sub={t('ov.usedSub', { used: fmtNum(used, lang), left: fmtNum(Math.max(0, total - used), lang) })} />
       </div>
