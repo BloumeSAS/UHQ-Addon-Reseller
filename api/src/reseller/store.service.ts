@@ -27,13 +27,30 @@ export interface HistoryEntry {
   detail: string;
 }
 
+/**
+ * Opération d'argent envoyée à UHQ.Monster dont on n'a pas encore la réponse certaine. Écrite sur disque AVANT l'appel : après une
+ * coupure (ou un redémarrage), la même opération repart avec le même identifiant et le même contenu, donc sans double débit.
+ */
+export interface PendingOp {
+  idempotencyKey: string;
+  body: Record<string, unknown>;
+  at: number;
+}
+
+/** UHQ.Monster garde un identifiant d'idempotence 24 h ; marge d'une heure. */
+const PENDING_TTL_MS = 23 * 3_600_000;
+
 interface Data {
+  pending: Record<string, PendingOp>;
   apiKey: string | null;
   proxies: Record<string, ProxyMeta>;
   history: HistoryEntry[];
 }
 
 const MAX_HISTORY = 500;
+
+type Connection = Pick<ProxyMeta, 'host' | 'port' | 'username'>;
+const sameConnection = (a: Connection, b: Connection) => a.host === b.host && Number(a.port) === Number(b.port) && a.username === b.username;
 
 /**
  * Stockage JSON local (fichier `DB_PATH`, comme les addons Wallet/Orders).
@@ -44,7 +61,7 @@ const MAX_HISTORY = 500;
 export class StoreService {
   private readonly logger = new Logger(StoreService.name);
   private readonly file = process.env.DB_PATH ?? path.join(process.cwd(), 'data', 'reseller-data.json');
-  private data: Data = { apiKey: null, proxies: {}, history: [] };
+  private data: Data = { apiKey: null, proxies: {}, history: [], pending: {} };
 
   constructor() {
     this.load();
@@ -58,6 +75,7 @@ export class StoreService {
           apiKey: typeof raw.apiKey === 'string' && raw.apiKey ? raw.apiKey : null,
           proxies: raw.proxies && typeof raw.proxies === 'object' ? raw.proxies : {},
           history: Array.isArray(raw.history) ? raw.history.slice(-MAX_HISTORY) : [],
+          pending: raw.pending && typeof raw.pending === 'object' ? raw.pending : {},
         };
       }
     } catch (e) {
@@ -93,15 +111,36 @@ export class StoreService {
   meta(id: string): ProxyMeta | undefined {
     return own(this.data.proxies, id);
   }
-  allMeta(): Record<string, ProxyMeta> {
-    return this.data.proxies;
+  /** Retrouve un proxy par son identifiant, sinon par sa connexion (les identifiants ont pu changer entre l'API v2 et la v3). */
+  metaFor(id: string, conn?: Connection | null): ProxyMeta | undefined {
+    return this.meta(id) ?? (conn ? Object.values(this.data.proxies).find((m) => sameConnection(m, conn)) : undefined);
   }
   setMeta(id: string, m: ProxyMeta) {
+    this.dropSameConnection(m);
     this.data.proxies[safeKey(id)] = m;
     this.save();
   }
-  deleteMeta(id: string) {
+  deleteMeta(id: string, conn?: Connection | null) {
     delete this.data.proxies[safeKey(id)];
+    if (conn) this.dropSameConnection(conn);
+    this.save();
+  }
+  private dropSameConnection(conn: Connection) {
+    for (const [k, m] of Object.entries(this.data.proxies)) if (sameConnection(m, conn)) delete this.data.proxies[safeKey(k)];
+  }
+
+  // ── Opérations d'argent sans réponse certaine ──────────────────────────────
+  pending(op: string): PendingOp | undefined {
+    const p = own(this.data.pending, op);
+    return p && Date.now() - p.at < PENDING_TTL_MS ? p : undefined;
+  }
+  setPending(op: string, p: PendingOp) {
+    for (const [k, v] of Object.entries(this.data.pending)) if (!(Date.now() - v.at < PENDING_TTL_MS)) delete this.data.pending[safeKey(k)];
+    this.data.pending[safeKey(op)] = p;
+    this.save();
+  }
+  clearPending(op: string) {
+    delete this.data.pending[safeKey(op)];
     this.save();
   }
 
