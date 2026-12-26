@@ -74,6 +74,13 @@ export class ResellerController {
     return this.svc.lookup(admin, String(req.query['host'] ?? ''), Number(req.query['port']), String(req.query['username'] ?? ''));
   }
 
+  /** Prix exact (remise comprise) d'un achat ou d'un ajout, sans rien débiter. */
+  @Post('quote')
+  async quote(@Req() req: Request, @Body() body: unknown) {
+    const admin = await this.panel.requireAdmin(req);
+    return this.svc.quote(admin, body);
+  }
+
   @Post('proxies')
   async purchase(@Req() req: Request, @Body() body: unknown) {
     const admin = await this.panel.requireAdmin(req);
