@@ -6,6 +6,13 @@ export function fmtMoney(n: number | null | undefined, lang: Lang = 'fr'): strin
   return v.toLocaleString(lang, { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 });
 }
 
+/** Prix au Go : jusqu'à 4 décimales (0,125 € ne doit pas s'afficher 0,13 €). */
+export function fmtPrice(n: number | null | undefined, lang: Lang = 'fr'): string {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '—';
+  return v.toLocaleString(lang, { style: 'currency', currency: 'EUR', maximumFractionDigits: 4 });
+}
+
 export function fmtNum(n: number | null | undefined, lang: Lang = 'fr', digits = 2): string {
   const v = Number(n);
   if (!Number.isFinite(v)) return '—';
