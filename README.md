@@ -30,6 +30,7 @@ Official free add-on for [UHQ Panel OS](https://github.com/BloumeSAS/UHQ-Panel-O
 
 - UHQ Panel OS (latest version recommended)
 - No other add-on required
+- A UHQ.Monster **v3** API key with the rights *Read*, *Purchases and removals* and *Management* (v2 keys no longer work)
 
 ## Installation
 
