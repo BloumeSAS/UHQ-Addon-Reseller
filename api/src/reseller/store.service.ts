@@ -116,17 +116,16 @@ export class StoreService {
     return this.meta(id) ?? (conn ? Object.values(this.data.proxies).find((m) => sameConnection(m, conn)) : undefined);
   }
   setMeta(id: string, m: ProxyMeta) {
-    this.dropSameConnection(m);
-    this.data.proxies[safeKey(id)] = m;
+    this.data.proxies = Object.fromEntries([...this.entriesWithout(id, m), [safeKey(id), m] as [string, ProxyMeta]]);
     this.save();
   }
   deleteMeta(id: string, conn?: Connection | null) {
-    delete this.data.proxies[safeKey(id)];
-    if (conn) this.dropSameConnection(conn);
+    this.data.proxies = Object.fromEntries(this.entriesWithout(id, conn));
     this.save();
   }
-  private dropSameConnection(conn: Connection) {
-    for (const [k, m] of Object.entries(this.data.proxies)) if (sameConnection(m, conn)) delete this.data.proxies[safeKey(k)];
+  /** Tous les proxies sauf celui-ci (même identifiant ou même connexion) : jamais d'écriture sous un nom venu d'une requête. */
+  private entriesWithout(id: string, conn?: Connection | null): [string, ProxyMeta][] {
+    return Object.entries(this.data.proxies).filter(([k, m]) => k !== id && !(conn && sameConnection(m, conn)));
   }
 
   // ── Opérations d'argent sans réponse certaine ──────────────────────────────
