@@ -1,17 +1,17 @@
 import { useState } from 'react';
 import { useAddon } from '../context';
 import { useT } from '../i18n';
-import { useApi, useLoad } from '../lib/api';
-import { copyText, fmtDate, fmtNum } from '../lib/format';
-import { Product } from '../components/BuyForm';
+import { ApiError, useApi, useLoad } from '../lib/api';
+import { copyText, fmtDate, fmtMoney, fmtNum } from '../lib/format';
+import { Product, Quote } from '../components/BuyForm';
 import { Badge, Card, Empty, ErrorBox, Field, Loading, Modal, Notice } from '../components/ui';
 
 export interface ProxyRow {
   id: string;
-  productId: string;
+  productId: string | null;
   productName: string | null;
   label: string | null;
-  status: 'ACTIVE' | 'SUSPENDED' | 'EXPIRED';
+  status: 'ACTIVE' | 'PAUSED' | 'SUSPENDED' | 'PENDING' | 'EXPIRED';
   host: string;
   port: number;
   username: string;
@@ -46,7 +46,7 @@ export default function Proxies({ onChanged }: { onChanged: () => void }) {
   if (list.loading && !list.data) return <Loading />;
   if (list.error) return <ErrorBox message={list.error} onRetry={list.reload} />;
   const rows = list.data ?? [];
-  const productOf = (id: string) => products.data?.find((p) => p.id === id);
+  const productOf = (id: string | null) => products.data?.find((p) => p.id === id);
 
   return (
     <div className="space-y-3">
@@ -77,7 +77,7 @@ export default function Proxies({ onChanged }: { onChanged: () => void }) {
                     <tr key={r.id}>
                       <td>
                         <div className="text-bold">{r.label ?? '—'}</div>
-                        <Badge tone={r.status === 'ACTIVE' ? 'good' : r.status === 'SUSPENDED' ? 'warn' : 'bad'}>{t(`status.${r.status}`)}</Badge>
+                        <Badge tone={r.status === 'ACTIVE' ? 'good' : r.status === 'EXPIRED' ? 'bad' : 'warn'}>{t(`status.${r.status}`)}</Badge>
                       </td>
                       <td>{r.productName ?? '—'}</td>
                       <td className="mono">{r.host}:{r.port}</td>
@@ -110,7 +110,7 @@ export default function Proxies({ onChanged }: { onChanged: () => void }) {
 
       {dialog?.kind === 'detail' && <DetailDialog row={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === 'add' && <AddDialog row={dialog.row} product={productOf(dialog.row.productId)} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog?.kind === 'remove' && <RemoveDialog row={dialog.row} product={productOf(dialog.row.productId)} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.kind === 'remove' && <RemoveDialog row={dialog.row} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'import' && <ImportDialog row={dialog.row} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'delete' && <DeleteDialog row={dialog.row} onClose={() => setDialog(null)} onDone={done} />}
     </div>
@@ -122,7 +122,7 @@ function DetailDialog({ row, onClose }: { row: ProxyRow; onClose: () => void }) 
   const { lang } = useAddon();
   const d = useLoad<any>(`proxies/${row.id}`);
   const [copied, setCopied] = useState(false);
-  const line = d.data?.proxyList?.[0];
+  const line = d.data?.line;
   return (
     <Modal title={row.label ?? row.id} onClose={onClose}>
       {d.loading ? <Loading /> : d.error ? <ErrorBox message={d.error} onRetry={d.reload} /> : (
@@ -130,10 +130,10 @@ function DetailDialog({ row, onClose }: { row: ProxyRow; onClose: () => void }) 
           <dl className="kv">
             <dt>{t('proxies.product')}</dt><dd>{d.data.productName}</dd>
             <dt>{t('proxies.status')}</dt><dd>{t(`status.${d.data.status}`)}</dd>
-            <dt>{t('proxies.country')}</dt><dd>{d.data.country ?? '—'}</dd>
+            <dt>{t('proxies.country')}</dt><dd>{d.data.countries?.length ? d.data.countries.join(', ') : t('proxies.allCountries')}</dd>
             <dt>{t('proxies.usage')}</dt>
             <dd>{fmtNum(d.data.usage?.usedGb, lang)} / {fmtNum(d.data.usage?.totalGb, lang)} {t('unit.gb')} ({t('proxies.remaining')} {fmtNum(d.data.usage?.remainingGb, lang)})</dd>
-            <dt>{t('proxies.threads')}</dt><dd>{d.data.usage?.threadsUsed ?? '—'}</dd>
+            <dt>{t('proxies.threads')}</dt><dd>{d.data.usage?.threadsUsed ?? '—'}{d.data.usage?.threads ? ` / ${d.data.usage.threads}` : ''}</dd>
             <dt>{t('proxies.panel')}</dt><dd>{d.data.imported ? (d.data.category ?? t('buy.globalPool')) : t('proxies.notImported')}</dd>
             <dt>{t('proxies.expires')}</dt><dd>{row.expiresAt ? fmtDate(row.expiresAt, lang) : t('proxies.never')}</dd>
           </dl>
@@ -164,54 +164,92 @@ function useAction(onDone: (m?: string) => void) {
       setBusy(false);
     }
   };
-  return { busy, error, run };
+  return { busy, error, run, setError };
 }
 
 function AddDialog({ row, product, onClose, onDone }: { row: ProxyRow; product?: Product; onClose: () => void; onDone: (m?: string) => void }) {
   const t = useT();
+  const { lang } = useAddon();
   const api = useApi();
   const [amount, setAmount] = useState(String(product?.minAmount ?? 1));
-  const { busy, error, run } = useAction(onDone);
-  const unit = product?.priceUnit === 'MB' ? t('unit.mb') : t('unit.gb');
+  // Prix exact annoncé par UHQ.Monster : rien n'est payé tant qu'il n'a pas été affiché puis confirmé.
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const { busy, error, run, setError } = useAction(onDone);
+  const unit = t('unit.gb');
+  const gb = Number(amount);
+  const askPrice = async () => {
+    setQuoting(true);
+    setError('');
+    try {
+      setQuote(await api.post<Quote>('quote', { productId: row.productId, amountGb: gb }));
+    } catch (e: any) {
+      setError(String(e?.message ?? e));
+    } finally {
+      setQuoting(false);
+    }
+  };
   return (
     <Modal title={t('add.title', { label: row.label ?? row.id })} onClose={onClose} busy={busy}>
       <div className="space-y-3">
         {error && <ErrorBox message={error} />}
         <Field label={`${t('buy.amount')} (${unit})`} hint={product ? t('buy.limits', { min: product.minAmount, max: product.maxAmount ?? '∞', unit }) : undefined}>
-          <input className="input" type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+          <input className="input" type="number" min={1} step={1} value={amount} disabled={busy || quoting} onChange={(e) => { setAmount(e.target.value); setQuote(null); }} autoFocus />
         </Field>
-        <Notice tone="warn">{t('add.warn')}</Notice>
+        {quote && <Notice tone="warn">{t('add.price', { gb: fmtNum(gb, lang), cost: fmtMoney(quote.price, lang), balance: fmtMoney(quote.balance, lang) })}</Notice>}
+        {quote && !quote.enoughBalance && <div className="text-sm text-red">{t('buy.lowBalance', { balance: fmtMoney(quote.balance, lang) })}</div>}
+        {quote && !quote.withinKeyLimits && <div className="text-sm text-red">{t('buy.keyLimit')}</div>}
       </div>
       <div className="modal-actions">
         <button className="btn btn-outline" onClick={onClose} disabled={busy}>{t('cancel')}</button>
-        <button className="btn btn-primary" disabled={busy || !(Number(amount) > 0)} onClick={() => run(async () => (await api.post<{ message: string }>(`proxies/${row.id}/balance`, { action: 'add', amountGb: Number(amount) })).message)}>
-          {busy ? t('buy.busy') : t('add.confirm')}
-        </button>
+        {quote ? (
+          <button
+            className="btn btn-primary"
+            disabled={busy || !quote.enoughBalance || !quote.withinKeyLimits}
+            onClick={() => run(async () => {
+              try {
+                return (await api.post<{ message: string }>(`proxies/${row.id}/balance`, { action: 'add', amountGb: gb, expectedPrice: quote.price })).message;
+              } catch (e) {
+                if ((e as ApiError).status === 409) setQuote(null); // prix changé : le redemander
+                throw e;
+              }
+            })}
+          >
+            {busy ? t('buy.busy') : t('add.confirm')}
+          </button>
+        ) : (
+          <button className="btn btn-primary" disabled={quoting || !row.productId || !Number.isInteger(gb) || gb < 1} onClick={askPrice}>{quoting ? t('buy.busy') : t('add.seePrice')}</button>
+        )}
       </div>
     </Modal>
   );
 }
 
-function RemoveDialog({ row, product, onClose, onDone }: { row: ProxyRow; product?: Product; onClose: () => void; onDone: (m?: string) => void }) {
+function RemoveDialog({ row, onClose, onDone }: { row: ProxyRow; onClose: () => void; onDone: (m?: string) => void }) {
   const t = useT();
+  const { lang } = useAddon();
   const api = useApi();
+  const detail = useLoad<{ removal: { removableGb: number; refund: number; refundPercent: number } | null }>(`proxies/${row.id}`);
   const { busy, error, run } = useAction(onDone);
-  const policy = String(product?.capabilities?.refundPolicy ?? '');
-  const unsupported = product?.capabilities?.removeBandwidth === false;
+  const removal = detail.data?.removal;
+  const nothing = !!removal && removal.removableGb < 1;
   return (
     <Modal title={t('remove.title', { label: row.label ?? row.id })} onClose={onClose} busy={busy}>
       <div className="space-y-3">
         {error && <ErrorBox message={error} />}
-        {unsupported ? <Notice tone="warn">{t('remove.unsupported')}</Notice> : (
+        {detail.loading ? <Loading /> : detail.error ? <ErrorBox message={detail.error} onRetry={detail.reload} /> : (
           <>
             <p className="text-sm">{t('remove.body')}</p>
-            <Notice tone="warn">{policy === 'full' ? t('remove.full') : policy === 'min_1gb' ? t('remove.min1gb') : policy === 'none' ? t('remove.none') : t('remove.unknown')}</Notice>
+            <Notice tone="warn">
+              {!removal ? t('remove.unknown') : nothing ? t('remove.nothing')
+                : t('remove.refund', { gb: fmtNum(removal.removableGb, lang), refund: fmtMoney(removal.refund, lang), percent: removal.refundPercent })}
+            </Notice>
           </>
         )}
       </div>
       <div className="modal-actions">
         <button className="btn btn-outline" onClick={onClose} disabled={busy}>{t('cancel')}</button>
-        <button className="btn btn-danger" disabled={busy || unsupported} onClick={() => run(async () => (await api.post<{ message: string }>(`proxies/${row.id}/balance`, { action: 'remove' })).message)}>
+        <button className="btn btn-danger" disabled={busy || !detail.data || nothing} onClick={() => run(async () => (await api.post<{ message: string }>(`proxies/${row.id}/balance`, { action: 'remove' })).message)}>
           {busy ? t('buy.busy') : t('remove.confirm')}
         </button>
       </div>
